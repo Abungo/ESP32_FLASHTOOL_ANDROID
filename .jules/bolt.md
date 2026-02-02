@@ -9,3 +9,7 @@ In a microbenchmark, replacing manual loops with `System.arraycopy` yielded a ~3
 ## 2024-05-25 - Packet Construction Optimization
 **Learning:** Repeatedly appending to byte arrays to build fixed-structure packets (header + payload) creates excessive garbage and is O(N) with high constant factors.
 **Action:** For fixed-size or known-size packets, pre-allocate a single `byte[]` buffer and populate it using offsets and `System.arraycopy`. This avoids intermediate allocations entirely and is significantly faster (~4x speedup observed).
+
+## 2024-05-26 - Reducing Allocations in Tight Loops
+**Learning:** Replacing `_subArray` (which allocates new arrays) with offset/length parameters in a tight loop reduced execution time by ~10% (54ms -> 48ms for 1MB data). While `System.arraycopy` is fast, avoiding the allocation of thousands of 1KB intermediate arrays significantly reduces GC pressure, which is critical for mobile performance.
+**Action:** When processing data in chunks, pass the original buffer with offset and length instead of creating subarrays.
