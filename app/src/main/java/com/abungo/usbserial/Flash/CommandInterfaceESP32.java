@@ -220,27 +220,45 @@ public class CommandInterfaceESP32 {
      * This will send a command to the chip
      */
     public cmdRet sendCommand(byte opcode, byte buffer[], int chk, int timeout) {
+        return sendCommand(opcode, chk, timeout, buffer);
+    }
+
+    public cmdRet sendCommand(byte opcode, int chk, int timeout, byte[]... buffers) {
 
         cmdRet retVal = new cmdRet();
         int i = 0;
-        byte data[] = new byte[8 + buffer.length];
-        data[0] = 0x00;
-        data[1] = opcode;
-        data[2] = (byte) ((buffer.length) & 0xFF);
-        data[3] = (byte) ((buffer.length >> 8) & 0xFF);
-        data[4] = (byte) ((chk & 0xFF));
-        data[5] = (byte) ((chk >> 8) & 0xFF);
-        data[6] = (byte) ((chk >> 16) & 0xFF);
-        data[7] = (byte) ((chk >> 24) & 0xFF);
 
-        for (i = 0; i < buffer.length; i++) {
-            data[8 + i] = buffer[i];
+        int totalLength = 0;
+        for (byte[] b : buffers) {
+            totalLength += b.length;
         }
+
+        // Frame Header
+        byte[] header = new byte[8];
+        header[0] = 0x00;
+        header[1] = opcode;
+        header[2] = (byte) ((totalLength) & 0xFF);
+        header[3] = (byte) ((totalLength >> 8) & 0xFF);
+        header[4] = (byte) ((chk & 0xFF));
+        header[5] = (byte) ((chk >> 8) & 0xFF);
+        header[6] = (byte) ((chk >> 16) & 0xFF);
+        header[7] = (byte) ((chk >> 24) & 0xFF);
+
+        ByteArrayOutputStream encoded = new ByteArrayOutputStream(10 + totalLength + 20); // Header + margin
+        encoded.write(0xC0);
+
+        writeSlipEscaped(encoded, header);
+        for (byte[] b : buffers) {
+            writeSlipEscaped(encoded, b);
+        }
+
+        encoded.write(0xC0);
+
+        byte buf[] = encoded.toByteArray();
 
         // System.out.println("opcode:"+opcode);
         int ret = 0;
         retVal.retCode = 0;
-        byte buf[] = slipEncode(data);
 
         ret = mPhysicaloid.write(buf, buf.length);
         try {
@@ -309,6 +327,20 @@ public class CommandInterfaceESP32 {
             }
         }
         return retval;
+    }
+
+    private void writeSlipEscaped(ByteArrayOutputStream out, byte[] buf) {
+        for (byte b : buf) {
+             if (b == (byte) (0xC0)) {
+                out.write(0xDB);
+                out.write(0xDC);
+            } else if (b == (byte) (0xDB)) {
+                out.write(0xDB);
+                out.write(0xDD);
+            } else {
+                out.write(b);
+            }
+        }
     }
 
     /*
@@ -412,14 +444,14 @@ public class CommandInterfaceESP32 {
 
     public void flash_defl_block(byte data[], int seq, int timeout) {
         // Optimized packet construction to avoid multiple array allocations and copies
-        byte[] pkt = new byte[16 + data.length];
-        putInt(pkt, 0, data.length);
-        putInt(pkt, 4, seq);
-        putInt(pkt, 8, 0);
-        putInt(pkt, 12, 0);
-        System.arraycopy(data, 0, pkt, 16, data.length);
+        // Zero-allocation approach: pass header and data separately to sendCommand
+        byte[] header = new byte[16];
+        putInt(header, 0, data.length);
+        putInt(header, 4, seq);
+        putInt(header, 8, 0);
+        putInt(header, 12, 0);
 
-        sendCommand((byte) ESP_FLASH_DEFL_DATA, pkt, _checksum(data), timeout);
+        sendCommand((byte) ESP_FLASH_DEFL_DATA, _checksum(data), timeout, header, data);
     }
 
     private void putInt(byte[] buf, int offset, int i) {
